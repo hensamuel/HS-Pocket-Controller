@@ -1,6 +1,6 @@
 use std::{fs::{self,OpenOptions},io::{Read,Write},path::PathBuf};
 use crate::protocol;
-fn path()->Result<PathBuf,String>{
+pub(crate) fn path()->Result<PathBuf,String>{
     let base=if cfg!(windows){std::env::var_os("APPDATA").map(PathBuf::from)}else{std::env::var_os("XDG_CONFIG_HOME").filter(|v|!v.is_empty()).map(PathBuf::from).or_else(||std::env::var_os("HOME").map(|h|PathBuf::from(h).join(".config")))};
     Ok(base.ok_or("Diretório de configuração indisponível")?.join("hs-pocket-controller").join("pairing.key"))
 }

@@ -59,9 +59,9 @@ fn session(mut s:TcpStream,token:&[u8;32],shared:&Shared,stop:&AtomicBool,pad:&m
     set(shared,"Controle conectado".into(),s.peer_addr().ok().map(|a|a.to_string()));
     receive(&mut s,&rx,shared,stop,pad)
 }
-pub fn run(bind:&str, token:[u8;32],dry:bool,shared:Shared,stop:Arc<AtomicBool>)->Result<(),String>{
+pub fn run(bind:&str, token:[u8;32],dry:bool,profile:backend::Profile,shared:Shared,stop:Arc<AtomicBool>)->Result<(),String>{
     let listener=TcpListener::bind(bind).map_err(|e|format!("Falha ao abrir {bind}: {e}"))?;listener.set_nonblocking(true).map_err(|e|e.to_string())?;
-    let mut pad=backend::create(dry)?;set(&shared,format!("Aguardando celular em {bind}"),None);
+    let mut pad=backend::create(dry,profile)?;set(&shared,format!("Aguardando celular em {bind}"),None);
     while !stop.load(Ordering::Relaxed){match listener.accept(){
         Ok((s,addr))=>{let res=session(s,&token,&shared,&stop,&mut *pad);pad.update(State::default())?;let reason=res.err().unwrap_or_else(||"Sessão encerrada".into());eprintln!("[HPC] {addr}: {reason}");set(&shared,format!("Aguardando · {reason}"),None);}
         Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>thread::sleep(Duration::from_millis(30)),Err(e)=>return Err(e.to_string())}}

@@ -1,4 +1,4 @@
-# HS Pocket Controller — v0.2.1-dev
+# HS Pocket Controller — v0.2.2-dev
 
 Aplicativo Android em Kotlin (Compose nas configurações, Canvas no controle), receptor nativo em Rust (egui) e protocolo compartilhado HPC2. Projeto independente da prova de conceito v0.1, sem compatibilidade de rede com HPC1.
 
@@ -35,7 +35,7 @@ cargo test --no-default-features
 cargo run -- --dry-run
 ```
 
-Modo diagnóstico: sem injetar comandos. A interface mostra os estados recebidos. Por segurança, o receptor escuta apenas em `127.0.0.1:47620` inicialmente.
+Modo diagnóstico: sem injetar comandos. A interface mostra os estados recebidos. Por segurança, o receptor escuta apenas em `127.0.0.1:47620` na primeira execução. A escolha explícita de Wi-Fi ou ADB e do perfil é salva em `receiver.conf`.
 
 Para controle real, confirme que `test -w /dev/uinput` retorna sucesso e execute:
 
@@ -53,13 +53,18 @@ Abra o receptor e selecione **Ativar Wi-Fi** ou **Somente ADB**. Clique em **Par
 
 Inicie o receptor sem `--dry-run`, conecte, mova analógicos e pressione os botões de volume. Em outro terminal execute `sudo evtest` e selecione **HS Pocket Controller**. Teste depois no Steam (Configurações → Controle) e em um jogo com suporte a gamepad. A criação uinput é independente do X11/Wayland, mas reconhecimento por Steam/SDL e jogos precisa de validação; não promete XInput em Linux. Desligue a tela ou derrube a conexão enquanto segura um botão: o receptor deve neutralizar em até aproximadamente 350 ms mais agendamento do sistema.
 
+## Perfis e compatibilidade (Linux)
+No receptor, selecione **HS Pocket Controller** ou **Compatibilidade Xbox 360**. Também é possível usar `cargo run --release -- --profile xbox360`. O perfil Xbox reproduz VID/PID e códigos do xpad, mas não implementa USB físico, HID ou XInput no Linux. SDL2/SDL3 e Steam devem ser testados; o perfil nativo mantém os identificadores e códigos anteriores. O diagnóstico do receptor verifica uinput, nós evdev legíveis e classificação udev. A troca recria o dispositivo e pode exigir reiniciar o jogo.
+
+Sober: além da permissão de entrada do Flatpak, confira `allow_gamepad_permission: true` no JSON em `~/.var/app/org.vinegarhq.Sober/config/sober/config.json` (documentação: https://vinegarhq.org/Sober/Configuration/index.html). Não é necessário conceder acesso a todos os dispositivos para o teste.
+
 ## Limitações e próximos passos
 
 - Modo imersivo esconde as barras, mas o Android pode revelá-las temporariamente. O botão lateral não é interceptado: ele apaga/bloqueia a tela e `onPause` ou o evento de tela desligada encerra a atividade. O comportamento exato na One UI deve ser testado. O app não provisiona modo quiosque nem altera políticas do aparelho.
-- Wi-Fi e USB via ADB usam TCP com AES-GCM, chave persistente, QR e reconexão automática. Ainda não há mDNS, UDP, Bluetooth, giroscópio, vibração, editor ou perfis. O QR concede acesso até revogação; não há chaves individuais por celular. Android guarda a chave em preferências privadas (backup desabilitado); migração para Keystore pendente.
+- Wi-Fi e USB via ADB usam TCP com AES-GCM, chave persistente, QR e reconexão automática. Ainda não há mDNS, UDP, Bluetooth, giroscópio, vibração, editor de layout ou perfis personalizados. O QR concede acesso até revogação; não há chaves individuais por celular. Android guarda a chave em preferências privadas (backup desabilitado); migração para Keystore pendente.
 - Linux tem backend uinput. Windows inclui backend XInput experimental via ViGEmBus, um driver legado descontinuado; não foi compilado ou testado e exige driver já instalado. Use `cargo run -- --dry-run` para teste sem driver. O backend futuro não deverá depender exclusivamente desse driver. Teclado/mouse também ficam para próxima versão. Nenhum driver é instalado automaticamente.
 - A GUI é inicial, não possui bandeja nem inicialização automática. Um celular por vez.
-- O usuário compilou e testou a v0.2.0-dev (analógicos e protocolo funcionais; timeout reproduzido). Builds e testes da v0.2.1-dev ainda pendentes; não há binários pré-compilados. Consulte `docs/VALIDACAO.md` para testes efetivamente feitos.
+- O usuário compilou e testou a v0.2.0-dev (analógicos e protocolo funcionais; timeout reproduzido). O usuário confirmou pareamento e eventos evdev/Firefox na v0.2.1-dev. A v0.2.2-dev precisa de novos builds e testes em jogos; não há binários pré-compilados. Consulte `docs/VALIDACAO.md` para testes efetivamente feitos.
 
 ## Estrutura
 

@@ -4,7 +4,7 @@ import java.io.DataInputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.SecureRandom
-import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -15,7 +15,8 @@ class Connection(private val host: String, private val port: Int, private val to
     private val running = AtomicBoolean(true)
     private val started = AtomicBoolean(false)
     private val lock = Any()
-    private val queue = ArrayBlockingQueue<PadState>(128)
+    private data class Queued(val state: PadState, val created: Long = System.nanoTime())
+    private val queue = LinkedBlockingDeque<Queued>(32)
     @Volatile private var socket: Socket? = null
     @Volatile private var ready = false
     @Volatile private var lastProgress = 0L
@@ -25,7 +26,12 @@ class Connection(private val host: String, private val port: Int, private val to
         synchronized(lock) {
             if (!running.get() || !ready || state == latest) return
             latest = state
-            if (!queue.offer(state)) {
+            // Consolida movimentos consecutivos sem apagar pressionamentos, solturas ou gatilhos.
+            val tail = queue.peekLast()?.state
+            if (tail != null && tail.buttons == state.buttons && tail.lt == state.lt && tail.rt == state.rt) {
+                queue.pollLast()
+            }
+            if (!queue.offerLast(Queued(state))) {
                 ready = false
                 queue.clear()
                 latest = PadState()
@@ -86,12 +92,19 @@ class Connection(private val host: String, private val port: Int, private val to
                     authenticated = true
                     attempt = 0
                     lastProgress = System.nanoTime()
-                    reset(true)
-                    status("Conectado",true)
                     var seq = 1L
                     var current = PadState()
+                    output.write(Protocol.crypt(tx,seq++,current.encode(),true))
+                    lastProgress = System.nanoTime()
+                    reset(true)
+                    status("Conectado",true)
                     while (running.get() && ready) {
-                        current = queue.poll(20,TimeUnit.MILLISECONDS) ?: current
+                        val next = queue.pollFirst(20,TimeUnit.MILLISECONDS)
+                        if (next != null) {
+                            if (elapsedMs(next.created) > 150) throw java.io.IOException("Fila de entradas atrasada")
+                            current = next.state
+                        }
+                        if (!running.get() || !ready) break
                         output.write(Protocol.crypt(tx,seq++,current.encode(),true))
                         lastProgress = System.nanoTime()
                     }
