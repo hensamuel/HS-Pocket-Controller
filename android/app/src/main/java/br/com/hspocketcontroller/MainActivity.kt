@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(14.dp)) {
                         Text("HS Pocket Controller",style=MaterialTheme.typography.headlineMedium)
-                        Text("v0.2.0-dev · Controle para PC",color=MaterialTheme.colorScheme.primary)
+                        Text("v0.2.1-dev · Controle para PC",color=MaterialTheme.colorScheme.primary)
                         Text("Abra o receptor no computador e informe o endereço e a chave de conexão. Use apenas uma rede confiável.")
                         OutlinedTextField(host,{host=it},label={Text("IP do computador")},singleLine=true,modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(port,{port=it},label={Text("Porta")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true,modifier=Modifier.fillMaxWidth())

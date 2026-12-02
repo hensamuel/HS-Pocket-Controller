@@ -1,19 +1,54 @@
 use crate::{backend,protocol::{self,State}};
 use std::{io::{Read,Write},net::{TcpListener,TcpStream},sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}},thread,time::{Duration,Instant}};
+const FAILSAFE:Duration=Duration::from_millis(350);
+const DISCONNECT:Duration=Duration::from_secs(5);
+const POLL:Duration=Duration::from_millis(25);
 #[derive(Clone,Debug)]
-pub struct Info {pub message:String,pub peer:Option<String>,pub state:State,pub packets:u64}
-impl Default for Info{fn default()->Self{Self{message:"Iniciando…".into(),peer:None,state:State::default(),packets:0}}}
+pub struct Info {pub message:String,pub peer:Option<String>,pub state:State,pub packets:u64,pub gap_ms:u64,pub max_gap_ms:u64,pub failsafes:u64}
+impl Default for Info{fn default()->Self{Self{message:"Iniciando…".into(),peer:None,state:State::default(),packets:0,gap_ms:0,max_gap_ms:0,failsafes:0}}}
 pub type Shared=Arc<Mutex<Info>>;
 fn set(shared:&Shared,message:String,peer:Option<String>){if let Ok(mut x)=shared.lock(){x.message=message;x.peer=peer;x.state=State::default();}}
+fn transient(e:&std::io::Error)->bool{matches!(e.kind(),std::io::ErrorKind::WouldBlock|std::io::ErrorKind::TimedOut|std::io::ErrorKind::Interrupted)}
 fn read_deadline(s:&mut TcpStream, buf:&mut [u8],timeout:Duration,stop:&AtomicBool)->Result<(),String>{
     let deadline=Instant::now()+timeout;let mut n=0;
-    while n<buf.len(){if stop.load(Ordering::Relaxed) || Instant::now()>=deadline{return Err("Tempo de comunicação excedido".into());}
-        s.set_read_timeout(Some(deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(100)).max(Duration::from_millis(1)))).map_err(|e|e.to_string())?;
-        match s.read(&mut buf[n..]){Ok(0)=>return Err("Celular desconectado".into()),Ok(k)=>n+=k,Err(e) if matches!(e.kind(),std::io::ErrorKind::WouldBlock|std::io::ErrorKind::TimedOut|std::io::ErrorKind::Interrupted)=>{},Err(e)=>return Err(e.to_string())}
+    while n<buf.len(){if stop.load(Ordering::Relaxed) || Instant::now()>=deadline{return Err("Tempo de autenticação excedido".into());}
+        match s.read(&mut buf[n..]){Ok(0)=>return Err("Celular desconectado".into()),Ok(k)=>n+=k,Err(e) if transient(&e)=>{},Err(e)=>return Err(e.to_string())}
+    }Ok(())
+}
+// Preserva bytes parciais entre timeouts; só um pacote autenticado renova a atividade.
+fn receive(s:&mut TcpStream,rx:&[u8;32],shared:&Shared,stop:&AtomicBool,pad:&mut dyn backend::Backend)->Result<(),String>{
+    let mut seq=1u64;let mut packet=[0;32];let mut filled=0;
+    let mut last=Instant::now();let mut neutralized=false;
+    // Depois de uma pausa, exige estado neutro antes de voltar a injetar entradas.
+    let mut require_neutral=false;
+    while !stop.load(Ordering::Relaxed){
+        let elapsed=last.elapsed();
+        if elapsed>=DISCONNECT{return Err(format!("Tempo de comunicação excedido ({} ms)",elapsed.as_millis()));}
+        if elapsed>=FAILSAFE && !neutralized{
+            pad.update(State::default())?;neutralized=true;require_neutral=true;
+            if let Ok(mut x)=shared.lock(){x.state=State::default();x.failsafes+=1;x.message="Comunicação interrompida · entradas liberadas".into();}
+            eprintln!("[HPC] Pausa de {} ms; entradas neutralizadas",elapsed.as_millis());
+        }
+        match s.read(&mut packet[filled..]){
+            Ok(0)=>return Err("Celular desconectado".into()),
+            Ok(n)=>filled+=n,
+            Err(e) if transient(&e)=>continue,
+            Err(e)=>return Err(e.to_string()),
+        }
+        if filled!=packet.len(){continue;}
+        let state=State::decode(&protocol::crypt(rx,seq,&packet,false)?)?;
+        seq=seq.checked_add(1).ok_or("Contador esgotado")?;filled=0;
+        let gap=last.elapsed().as_millis() as u64;last=Instant::now();
+        // Não reaplicar estados antigos enfileirados pelo transporte após uma pausa.
+        if require_neutral && state==State::default(){require_neutral=false;}
+        let applied=if require_neutral{State::default()}else{state};
+        pad.update(applied)?;neutralized=false;
+        if let Ok(mut x)=shared.lock(){x.state=applied;x.packets+=1;x.gap_ms=gap;x.max_gap_ms=x.max_gap_ms.max(gap);x.message=if require_neutral{"Solte os controles para retomar".into()}else{"Controle conectado".into()};}
     }Ok(())
 }
 fn session(mut s:TcpStream,token:&[u8;32],shared:&Shared,stop:&AtomicBool,pad:&mut dyn backend::Backend)->Result<(),String>{
-    s.set_nodelay(true).map_err(|e|e.to_string())?;s.set_write_timeout(Some(Duration::from_secs(1))).map_err(|e|e.to_string())?;
+    s.set_nodelay(true).map_err(|e|e.to_string())?;s.set_read_timeout(Some(POLL)).map_err(|e|e.to_string())?;
+    s.set_write_timeout(Some(Duration::from_secs(1))).map_err(|e|e.to_string())?;
     let challenge=protocol::random()?;let mut hello=b"HPC2".to_vec();hello.extend(challenge);s.write_all(&hello).map_err(|e|e.to_string())?;
     let mut client_random=[0;32];read_deadline(&mut s,&mut client_random,Duration::from_secs(3),stop)?;
     let mut challenge=challenge.to_vec();challenge.extend(client_random);
@@ -21,17 +56,14 @@ fn session(mut s:TcpStream,token:&[u8;32],shared:&Shared,stop:&AtomicBool,pad:&m
     read_deadline(&mut s,&mut packet,Duration::from_secs(3),stop)?;
     if protocol::crypt(&rx,0,&packet,false)?!=vec![0;16]{return Err("Handshake inválido".into());}
     s.write_all(&protocol::crypt(&tx,0,&[1],true)?).map_err(|e|e.to_string())?;
-    set(shared,"Controle conectado".into(),s.peer_addr().ok().map(|a|a.to_string()));let mut seq=1u64;
-    while !stop.load(Ordering::Relaxed){read_deadline(&mut s,&mut packet,Duration::from_millis(2000),stop)?;
-        let state=State::decode(&protocol::crypt(&rx,seq,&packet,false)?)?;seq=seq.checked_add(1).ok_or("Contador esgotado")?;
-        pad.update(state)?;if let Ok(mut x)=shared.lock(){x.state=state;x.packets+=1;}
-    }Ok(())
+    set(shared,"Controle conectado".into(),s.peer_addr().ok().map(|a|a.to_string()));
+    receive(&mut s,&rx,shared,stop,pad)
 }
 pub fn run(bind:&str, token:[u8;32],dry:bool,shared:Shared,stop:Arc<AtomicBool>)->Result<(),String>{
     let listener=TcpListener::bind(bind).map_err(|e|format!("Falha ao abrir {bind}: {e}"))?;listener.set_nonblocking(true).map_err(|e|e.to_string())?;
     let mut pad=backend::create(dry)?;set(&shared,format!("Aguardando celular em {bind}"),None);
     while !stop.load(Ordering::Relaxed){match listener.accept(){
-        Ok((s,_))=>{let res=session(s,&token,&shared,&stop,&mut *pad);pad.update(State::default())?;set(&shared,format!("Aguardando · {}",res.err().unwrap_or_else(||"Sessão encerrada".into())),None);}
+        Ok((s,addr))=>{let res=session(s,&token,&shared,&stop,&mut *pad);pad.update(State::default())?;let reason=res.err().unwrap_or_else(||"Sessão encerrada".into());eprintln!("[HPC] {addr}: {reason}");set(&shared,format!("Aguardando · {reason}"),None);}
         Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>thread::sleep(Duration::from_millis(30)),Err(e)=>return Err(e.to_string())}}
     pad.update(State::default())?;set(&shared,"Receptor parado".into(),None);Ok(())
 }

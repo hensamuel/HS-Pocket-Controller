@@ -37,8 +37,8 @@ class PadActivity : Activity() {
             conn=Connection(intent.getStringExtra("host") ?: error("IP ausente"),intent.getIntExtra("port",47620),Protocol.token(intent.getStringExtra("code") ?: "")) { msg, ok ->
                 runOnUiThread {
                     if (!closing) {
+                        if (!ok || !pad.connected) pad.reset()
                         pad.status=msg; pad.connected=ok; pad.invalidate()
-                        if(!ok) { Toast.makeText(this,msg,Toast.LENGTH_LONG).show(); leave() }
                     }
                 }
             }

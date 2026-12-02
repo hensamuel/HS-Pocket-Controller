@@ -3,54 +3,117 @@ package br.com.hspocketcontroller
 import java.io.DataInputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.security.SecureRandom
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-class Connection(private val host: String, private val port: Int, private val token: ByteArray, private val status: (String, Boolean) -> Unit) {
+// Estados completos: fila de transições limitada, heartbeat em thread de rede,
+// watchdog separado para fechar escritas bloqueadas e reconexão sem reinjetar comandos.
+class Connection(private val host: String, private val port: Int, private val token: ByteArray,
+                 private val status: (String, Boolean) -> Unit) {
     private val running = AtomicBoolean(true)
+    private val started = AtomicBoolean(false)
+    private val lock = Any()
     private val queue = ArrayBlockingQueue<PadState>(128)
     @Volatile private var socket: Socket? = null
-    @Volatile private var latest = PadState()
+    @Volatile private var ready = false
+    @Volatile private var lastProgress = 0L
+    private var latest = PadState()
+
     fun send(state: PadState) {
-        if (!running.get()) return
-        if (state == latest) return
-        latest = state
-        // Em sobrecarga, encerra em vez de perder solturas ou manter comandos antigos.
-        if (!queue.offer(state)) { close(); status("Fila de entrada excedida", false) }
-    }
-    fun start() { Thread({ work() }, "HPC-network").start() }
-    fun close() { running.set(false); try { socket?.close() } catch (_: Exception) {} }
-    private fun work() {
-        try {
-            Socket().use { s ->
-                socket = s
-                if (!running.get()) return
-                s.tcpNoDelay = true
-                s.connect(InetSocketAddress(host,port), 4000)
-                s.soTimeout = 4000
-                val input = DataInputStream(s.getInputStream())
-                val output = s.getOutputStream()
-                val hello = ByteArray(36); input.readFully(hello)
-                require(hello.copyOfRange(0,4).contentEquals(Protocol.magic)) { "Protocolo incompatível" }
-                val clientRandom = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
-                output.write(clientRandom)
-                val challenge = hello.copyOfRange(4,36) + clientRandom
-                val tx = Protocol.key(token,challenge,"client")
-                val rx = Protocol.key(token,challenge,"server")
-                output.write(Protocol.crypt(tx,0,ByteArray(16),true))
-                val ack = ByteArray(17); input.readFully(ack)
-                require(Protocol.crypt(rx,0,ack,false).contentEquals(byteArrayOf(1))) { "Pareamento recusado" }
-                status("Conectado",true)
-                var seq = 1L
-                var current = PadState()
-                while (running.get()) {
-                    current = queue.poll(20,TimeUnit.MILLISECONDS) ?: current
-                    output.write(Protocol.crypt(tx,seq++,current.encode(),true))
-                }
+        synchronized(lock) {
+            if (!running.get() || !ready || state == latest) return
+            latest = state
+            if (!queue.offer(state)) {
+                ready = false
+                queue.clear()
+                latest = PadState()
+                try { socket?.close() } catch (_: Exception) {}
             }
-        } catch (e: Exception) {
-            if (running.get()) status("Conexão encerrada: ${e.message ?: e.javaClass.simpleName}",false)
-        } finally { running.set(false); socket = null }
+        }
+    }
+    private fun reset(connected: Boolean) = synchronized(lock) {
+        ready = connected && running.get()
+        queue.clear()
+        latest = PadState()
+    }
+    fun start() {
+        if (!started.compareAndSet(false, true)) return
+        Thread({ work() }, "HPC-network").start()
+        Thread({
+            while (running.get()) {
+                val s = socket
+                if (ready && s != null && elapsedMs(lastProgress) > 2000) {
+                    reset(false)
+                    try { s.close() } catch (_: Exception) {}
+                }
+                try { Thread.sleep(100) } catch (_: InterruptedException) { break }
+            }
+        }, "HPC-watchdog").start()
+    }
+    fun close() {
+        running.set(false)
+        reset(false)
+        try { socket?.close() } catch (_: Exception) {}
+    }
+    private fun elapsedMs(since: Long) = (System.nanoTime() - since) / 1_000_000
+    private fun work() {
+        var attempt = 0
+        while (running.get()) {
+            reset(false)
+            var authenticated = false
+            try {
+                Socket().use { s ->
+                    socket = s
+                    if (!running.get()) return
+                    s.tcpNoDelay = true
+                    s.keepAlive = true
+                    s.connect(InetSocketAddress(host, port), 4000)
+                    s.soTimeout = 4000
+                    val input = DataInputStream(s.getInputStream())
+                    val output = s.getOutputStream()
+                    val hello = ByteArray(36); input.readFully(hello)
+                    require(hello.copyOfRange(0, 4).contentEquals(Protocol.magic)) { "Protocolo incompatível" }
+                    val clientRandom = ByteArray(32).also { SecureRandom().nextBytes(it) }
+                    output.write(clientRandom)
+                    val challenge = hello.copyOfRange(4,36) + clientRandom
+                    val tx = Protocol.key(token,challenge,"client")
+                    val rx = Protocol.key(token,challenge,"server")
+                    output.write(Protocol.crypt(tx,0,ByteArray(16),true))
+                    val ack = ByteArray(17); input.readFully(ack)
+                    require(Protocol.crypt(rx,0,ack,false).contentEquals(byteArrayOf(1))) { "Pareamento recusado" }
+                    authenticated = true
+                    attempt = 0
+                    lastProgress = System.nanoTime()
+                    reset(true)
+                    status("Conectado",true)
+                    var seq = 1L
+                    var current = PadState()
+                    while (running.get() && ready) {
+                        current = queue.poll(20,TimeUnit.MILLISECONDS) ?: current
+                        output.write(Protocol.crypt(tx,seq++,current.encode(),true))
+                        lastProgress = System.nanoTime()
+                    }
+                }
+            } catch (e: Exception) {
+                reset(false)
+                if (running.get()) {
+                    System.err.println("[HPC] Falha na sessão (autenticado=$authenticated): $e")
+                    val reason = when(e) {
+                        is java.net.SocketTimeoutException -> "Tempo de conexão excedido"
+                        is javax.crypto.AEADBadTagException -> "Autenticação inválida"
+                        is java.net.ConnectException -> "Receptor indisponível"
+                        is java.io.IOException -> "Comunicação interrompida"
+                        else -> e.message ?: "Falha de conexão"
+                    }
+                    status("$reason · Reconectando…",false)
+                }
+            } finally { reset(false); socket = null }
+            if (!running.get()) break
+            if (authenticated) status("Reconectando…",false)
+            attempt = (attempt + 1).coerceAtMost(5)
+            repeat(attempt * 5) { if (running.get()) Thread.sleep(100) }
+        }
     }
 }
