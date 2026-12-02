@@ -20,7 +20,7 @@ fn qr(ui:&mut eframe::egui::Ui,uri:&str){use eframe::egui::{self,Color32,Rect,Po
 impl eframe::App for Receiver {
     fn update(&mut self,ctx:&eframe::egui::Context,_:&mut eframe::Frame){use eframe::egui;ctx.request_repaint_after(Duration::from_millis(100));let info=self.info.lock().unwrap().clone();let active=self.worker.as_ref().is_some_and(|w|!w.is_finished());
         egui::CentralPanel::default().show(ctx,|ui|{egui::ScrollArea::vertical().show(ui,|ui|{
-            ui.heading("HS Pocket Controller");ui.label("v0.2.2-dev · Receptor");ui.separator();
+            ui.heading("HS Pocket Controller");ui.label("v0.3.0-dev · Receptor");ui.separator();
             ui.label(format!("Modo: {}",if self.dry{"Diagnóstico (sem injeção)"}else{"Gamepad virtual"}));
             ui.label(format!("Escuta: {} · IP local: {}",self.bind,self.ip));
             ui.horizontal(|ui|{
@@ -54,7 +54,7 @@ impl eframe::App for Receiver {
             }
             ui.collapsing("Segurança",|ui|{ui.label("A chave é persistente. Revogar desconecta o celular e invalida todos os pareamentos anteriores.");if ui.button("Revogar todos os pareamentos").clicked(){self.stop();match identity::rotate(){Ok(key)=>{self.token=key;self.start();},Err(e)=>{self.info.lock().unwrap().message=e;}}}});
             ui.separator();ui.label(&info.message);ui.label(format!("Dispositivo: {}",info.peer.as_deref().unwrap_or("Nenhum")));
-            ui.label(format!("Pacotes: {}",info.packets));ui.label(format!("Intervalo: {} ms · Máx: {} ms · Pausas: {}",info.gap_ms,info.max_gap_ms,info.failsafes));ui.label(format!("Botões: {:04x}",info.state.buttons));
+            ui.label(format!("Pacotes: {} · Eventos de mouse: {}",info.packets,info.mouse_events));ui.label(format!("Intervalo: {} ms · Máx: {} ms · Pausas: {}",info.gap_ms,info.max_gap_ms,info.failsafes));ui.label(format!("Botões: {:04x}",info.state.buttons));
             for (i,name) in ["LX","LY","RX","RY"].iter().enumerate(){ui.add(egui::ProgressBar::new((info.state.axes[i] as f32/32767.0+1.0)/2.0).text(format!("{name}: {}",info.state.axes[i])));}
             ui.label(format!("LT: {} · RT: {}",info.state.triggers[0],info.state.triggers[1]));
         });});}

@@ -32,9 +32,12 @@ pub fn diagnose(profile:Profile)->String {
     #[cfg(not(target_os="linux"))] {let _=profile; "Diagnóstico de dispositivos disponível no Linux; no Windows, confira o controle em joy.cpl.".into()}
 }
 
-pub trait Backend { fn update(&mut self,state:State)->Result<(),String>; }
+pub trait Backend {
+    fn update(&mut self,state:State)->Result<(),String>;
+    fn mouse(&mut self,_dx:i16,_dy:i16)->Result<(),String>{Err("Mouse relativo ainda não disponível nesta plataforma".into())}
+}
 struct Diagnostic;
-impl Backend for Diagnostic { fn update(&mut self,_:State)->Result<(),String>{Ok(())} }
+impl Backend for Diagnostic { fn update(&mut self,_:State)->Result<(),String>{Ok(())} fn mouse(&mut self,_:i16,_:i16)->Result<(),String>{Ok(())} }
 pub fn create(dry:bool,profile:Profile)->Result<Box<dyn Backend>,String>{
     if dry {return Ok(Box::new(Diagnostic));}
     #[cfg(target_os="linux")] {return linux::create(profile);}
@@ -44,7 +47,7 @@ pub fn create(dry:bool,profile:Profile)->Result<Box<dyn Backend>,String>{
 #[cfg(target_os="linux")]
 mod linux {
     use super::*;
-    use evdev::{InputId,BusType,AbsInfo,AbsoluteAxisCode as Axis,AttributeSet,EventType,InputEvent,KeyCode,UinputAbsSetup,uinput::VirtualDevice};
+    use evdev::{InputId,BusType,AbsInfo,AbsoluteAxisCode as Axis,AttributeSet,EventType,InputEvent,KeyCode,RelativeAxisCode,UinputAbsSetup,uinput::VirtualDevice};
     const NATIVE_KEYS:[KeyCode;11]=[KeyCode::BTN_SOUTH,KeyCode::BTN_EAST,KeyCode::BTN_WEST,KeyCode::BTN_NORTH,KeyCode::BTN_TL,KeyCode::BTN_TR,KeyCode::BTN_SELECT,KeyCode::BTN_START,KeyCode::BTN_MODE,KeyCode::BTN_THUMBL,KeyCode::BTN_THUMBR];
     fn keys(profile:Profile)->[KeyCode;11]{
         let mut keys=NATIVE_KEYS;
@@ -53,7 +56,15 @@ mod linux {
         keys
     }
     const AXES:[Axis;8]=[Axis::ABS_X,Axis::ABS_Y,Axis::ABS_RX,Axis::ABS_RY,Axis::ABS_Z,Axis::ABS_RZ,Axis::ABS_HAT0X,Axis::ABS_HAT0Y];
-    struct Pad { dev:VirtualDevice, last:Option<State>, keys:[KeyCode;11] }
+    struct Pad { dev:VirtualDevice, last:Option<State>, keys:[KeyCode;11], mouse:Result<VirtualDevice,String> }
+    fn create_mouse()->Result<VirtualDevice,String>{
+        let mut axes=AttributeSet::<RelativeAxisCode>::new();axes.insert(RelativeAxisCode::REL_X);axes.insert(RelativeAxisCode::REL_Y);
+        let mut keys=AttributeSet::<KeyCode>::new();keys.insert(KeyCode::BTN_LEFT);keys.insert(KeyCode::BTN_RIGHT);
+        VirtualDevice::builder().and_then(|b|b.name("HS Pocket Controller Mouse")
+            .input_id(InputId::new(BusType::BUS_VIRTUAL,0x1234,0x5679,0x0111))
+            .with_keys(&keys)).and_then(|b|b.with_relative_axes(&axes)).and_then(|b|b.build())
+            .map_err(|e|format!("Mouse virtual: {e}"))
+    }
     pub fn create(profile:Profile)->Result<Box<dyn Backend>,String>{
         let codes=keys(profile);
         let mut keys=AttributeSet::<KeyCode>::new(); for k in codes {keys.insert(k);}
@@ -63,9 +74,14 @@ mod linux {
         };
         let mut builder=VirtualDevice::builder().map_err(|e|format!("/dev/uinput: {e}"))?.name(profile.device_name()).input_id(id).with_keys(&keys).map_err(|e|e.to_string())?;
         for (i,axis) in AXES.iter().enumerate(){let (min,max)=if i<4 {(-32767,32767)}else if i<6{(0,255)}else{(-1,1)};builder=builder.with_absolute_axis(&UinputAbsSetup::new(*axis,AbsInfo::new(0,min,max,0,0,0))).map_err(|e|e.to_string())?;}
-        let mut pad=Pad{dev:builder.build().map_err(|e|e.to_string())?,last:None,keys:codes};pad.update(State::default())?;Ok(Box::new(pad))
+        let mut pad=Pad{dev:builder.build().map_err(|e|e.to_string())?,last:None,keys:codes,mouse:create_mouse()};pad.update(State::default())?;Ok(Box::new(pad))
     }
     impl Backend for Pad {
+        fn mouse(&mut self,dx:i16,dy:i16)->Result<(),String>{
+            let dev=self.mouse.as_mut().map_err(|e|e.clone())?;
+            dev.emit(&[InputEvent::new(EventType::RELATIVE.0,RelativeAxisCode::REL_X.0,dx as i32),
+                InputEvent::new(EventType::RELATIVE.0,RelativeAxisCode::REL_Y.0,dy as i32)]).map_err(|e|e.to_string())
+        }
         fn update(&mut self,s:State)->Result<(),String>{
             if self.last==Some(s){return Ok(());}
             let mut events=Vec::with_capacity(19);

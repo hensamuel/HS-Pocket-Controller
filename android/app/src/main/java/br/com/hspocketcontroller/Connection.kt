@@ -4,8 +4,6 @@ import java.io.DataInputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.SecureRandom
-import java.util.concurrent.LinkedBlockingDeque
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 // Estados completos: fila de transições limitada, heartbeat em thread de rede,
@@ -14,35 +12,37 @@ class Connection(private val host: String, private val port: Int, private val to
                  private val status: (String, Boolean) -> Unit) {
     private val running = AtomicBoolean(true)
     private val started = AtomicBoolean(false)
-    private val lock = Any()
-    private data class Queued(val state: PadState, val created: Long = System.nanoTime())
-    private val queue = LinkedBlockingDeque<Queued>(32)
+    private val lock = java.lang.Object()
+    private val queue = InputQueue(32)
     @Volatile private var socket: Socket? = null
     @Volatile private var ready = false
     @Volatile private var lastProgress = 0L
     private var latest = PadState()
 
-    fun send(state: PadState) {
-        synchronized(lock) {
-            if (!running.get() || !ready || state == latest) return
-            latest = state
-            // Consolida movimentos consecutivos sem apagar pressionamentos, solturas ou gatilhos.
-            val tail = queue.peekLast()?.state
-            if (tail != null && tail.buttons == state.buttons && tail.lt == state.lt && tail.rt == state.rt) {
-                queue.pollLast()
-            }
-            if (!queue.offerLast(Queued(state))) {
-                ready = false
-                queue.clear()
-                latest = PadState()
-                try { socket?.close() } catch (_: Exception) {}
-            }
-        }
+    fun send(state:PadState)=synchronized(lock){
+        if(!running.get() || !ready || state==latest)return@synchronized
+        latest=state
+        enqueue(InputFrame(state))
     }
-    private fun reset(connected: Boolean) = synchronized(lock) {
-        ready = connected && running.get()
-        queue.clear()
-        latest = PadState()
+    fun moveMouse(dx:Int,dy:Int)=synchronized(lock){
+        if(!running.get() || !ready || (dx==0 && dy==0))return@synchronized
+        enqueue(InputFrame(latest.copy(rx=0,ry=0),dx.coerceIn(-32767,32767),dy.coerceIn(-32767,32767)))
+    }
+    private fun enqueue(frame:InputFrame){
+        if(!queue.offer(frame)){
+            ready=false;queue.clear();latest=PadState()
+            try{socket?.close()}catch(_:Exception){}
+        }
+        lock.notifyAll()
+    }
+    private fun reset(connected:Boolean)=synchronized(lock){
+        ready=connected && running.get()
+        queue.clear();latest=PadState();lock.notifyAll()
+    }
+    private fun nextFrame():InputFrame?=synchronized(lock){
+        var frame=queue.poll()
+        if(frame==null && running.get() && ready){lock.wait(20);frame=queue.poll()}
+        frame
     }
     fun start() {
         if (!started.compareAndSet(false, true)) return
@@ -99,13 +99,13 @@ class Connection(private val host: String, private val port: Int, private val to
                     reset(true)
                     status("Conectado",true)
                     while (running.get() && ready) {
-                        val next = queue.pollFirst(20,TimeUnit.MILLISECONDS)
+                        val next = nextFrame()
                         if (next != null) {
                             if (elapsedMs(next.created) > 150) throw java.io.IOException("Fila de entradas atrasada")
                             current = next.state
                         }
                         if (!running.get() || !ready) break
-                        output.write(Protocol.crypt(tx,seq++,current.encode(),true))
+                        output.write(Protocol.crypt(tx,seq++,next?.encode() ?: current.encode(),true))
                         lastProgress = System.nanoTime()
                     }
                 }

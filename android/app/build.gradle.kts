@@ -10,8 +10,8 @@ android {
         applicationId = "br.com.hspocketcontroller"
         minSdk = 28
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.2-dev"
+        versionCode = 5
+        versionName = "0.3.0-dev"
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

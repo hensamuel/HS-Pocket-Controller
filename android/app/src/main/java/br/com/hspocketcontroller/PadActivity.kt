@@ -27,7 +27,11 @@ class PadActivity : Activity() {
             a.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             window.attributes=a
         }
-        pad=PadView(this,{ conn?.send(it) },{ leave() })
+        val prefs=getSharedPreferences("hpc",MODE_PRIVATE)
+        val camera=CameraSettings.fromValues(prefs.getString("camera_mode",null),prefs.getFloat("camera_gain",1f),
+            prefs.getFloat("camera_deadzone",0.10f),prefs.getFloat("camera_curve",1f),prefs.getFloat("mouse_gain",1f),
+            prefs.getBoolean("camera_invert_y",false))
+        pad=PadView(this,{ conn?.send(it) },{ leave() },camera,{dx,dy->conn?.moveMouse(dx,dy)})
         setContentView(pad)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED)
         else { @Suppress("DEPRECATION") registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF)) }

@@ -4,8 +4,8 @@ const FAILSAFE:Duration=Duration::from_millis(350);
 const DISCONNECT:Duration=Duration::from_secs(5);
 const POLL:Duration=Duration::from_millis(25);
 #[derive(Clone,Debug)]
-pub struct Info {pub message:String,pub peer:Option<String>,pub state:State,pub packets:u64,pub gap_ms:u64,pub max_gap_ms:u64,pub failsafes:u64}
-impl Default for Info{fn default()->Self{Self{message:"Iniciando…".into(),peer:None,state:State::default(),packets:0,gap_ms:0,max_gap_ms:0,failsafes:0}}}
+pub struct Info {pub message:String,pub peer:Option<String>,pub state:State,pub packets:u64,pub gap_ms:u64,pub max_gap_ms:u64,pub failsafes:u64,pub mouse_events:u64}
+impl Default for Info{fn default()->Self{Self{message:"Iniciando…".into(),peer:None,state:State::default(),packets:0,gap_ms:0,max_gap_ms:0,failsafes:0,mouse_events:0}}}
 pub type Shared=Arc<Mutex<Info>>;
 fn set(shared:&Shared,message:String,peer:Option<String>){if let Ok(mut x)=shared.lock(){x.message=message;x.peer=peer;x.state=State::default();}}
 fn transient(e:&std::io::Error)->bool{matches!(e.kind(),std::io::ErrorKind::WouldBlock|std::io::ErrorKind::TimedOut|std::io::ErrorKind::Interrupted)}
@@ -36,14 +36,17 @@ fn receive(s:&mut TcpStream,rx:&[u8;32],shared:&Shared,stop:&AtomicBool,pad:&mut
             Err(e)=>return Err(e.to_string()),
         }
         if filled!=packet.len(){continue;}
-        let state=State::decode(&protocol::crypt(rx,seq,&packet,false)?)?;
+        let (state,motion)=protocol::decode_frame(&protocol::crypt(rx,seq,&packet,false)?)?;
         seq=seq.checked_add(1).ok_or("Contador esgotado")?;filled=0;
         let gap=last.elapsed().as_millis() as u64;last=Instant::now();
         // Não reaplicar estados antigos enfileirados pelo transporte após uma pausa.
-        if require_neutral && state==State::default(){require_neutral=false;}
+        if require_neutral && state==State::default() && motion==[0,0]{require_neutral=false;}
         let applied=if require_neutral{State::default()}else{state};
-        pad.update(applied)?;neutralized=false;
-        if let Ok(mut x)=shared.lock(){x.state=applied;x.packets+=1;x.gap_ms=gap;x.max_gap_ms=x.max_gap_ms.max(gap);x.message=if require_neutral{"Solte os controles para retomar".into()}else{"Controle conectado".into()};}
+        pad.update(applied)?;
+        let moving=!require_neutral && motion!=[0,0];
+        if moving{pad.mouse(motion[0],motion[1])?;}
+        neutralized=false;
+        if let Ok(mut x)=shared.lock(){x.state=applied;x.packets+=1;if moving{x.mouse_events+=1;}x.gap_ms=gap;x.max_gap_ms=x.max_gap_ms.max(gap);x.message=if require_neutral{"Solte os controles para retomar".into()}else{"Controle conectado".into()};}
     }Ok(())
 }
 fn session(mut s:TcpStream,token:&[u8;32],shared:&Shared,stop:&AtomicBool,pad:&mut dyn backend::Backend)->Result<(),String>{

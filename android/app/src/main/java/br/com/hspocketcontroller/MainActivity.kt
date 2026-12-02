@@ -31,6 +31,17 @@ class MainActivity : ComponentActivity() {
                 var code by remember { mutableStateOf(prefs.getString("pairing", "") ?: "") }
                 var message by remember { mutableStateOf("") }
                 var advanced by remember { mutableStateOf(false) }
+                var cameraOpen by remember { mutableStateOf(false) }
+                var camera by remember { mutableStateOf(CameraSettings.fromValues(
+                    prefs.getString("camera_mode",null),prefs.getFloat("camera_gain",1f),
+                    prefs.getFloat("camera_deadzone",0.10f),prefs.getFloat("camera_curve",1f),
+                    prefs.getFloat("mouse_gain",1f),prefs.getBoolean("camera_invert_y",false))) }
+                fun saveCamera(next:CameraSettings){
+                    camera=next
+                    prefs.edit().putString("camera_mode",next.mode.name).putFloat("camera_gain",next.gain)
+                        .putFloat("camera_deadzone",next.deadzone).putFloat("camera_curve",next.curve)
+                        .putFloat("mouse_gain",next.mouseGain).putBoolean("camera_invert_y",next.invertY).apply()
+                }
                 fun connect(h:String, p:String, k:String) {
                     try {
                         val number=p.toInt();require(number in 1..65535 && h.isNotBlank()){"Confira o endereço e a porta"}
@@ -56,7 +67,41 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(14.dp)) {
                         Text("HS Pocket Controller",style=MaterialTheme.typography.headlineMedium)
-                        Text("v0.2.1-dev · Controle para PC",color=MaterialTheme.colorScheme.primary)
+                        Text("v0.3.0-dev · Controle para PC",color=MaterialTheme.colorScheme.primary)
+                        Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            Text("Câmera: "+camera.mode.title,style=MaterialTheme.typography.titleMedium)
+                            TextButton(onClick={cameraOpen=!cameraOpen}){Text(if(cameraOpen)"Ocultar ajustes" else "Configurar câmera")}
+                            if(cameraOpen){
+                                CameraMode.values().forEach{mode->
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                                        RadioButton(selected=camera.mode==mode,onClick={saveCamera(camera.copy(mode=mode))})
+                                        Text(mode.title)
+                                    }
+                                }
+                                when(camera.mode){
+                                    CameraMode.LINEAR->Text("Resposta direta do analógico; o jogo controla a velocidade de rotação.")
+                                    CameraMode.CUSTOM->{
+                                        Text("Sensibilidade: "+String.format(java.util.Locale("pt","BR"),"%.2f",camera.gain))
+                                        Slider(value=camera.gain,onValueChange={saveCamera(camera.copy(gain=it))},valueRange=0.5f..3f)
+                                        Text("Zona morta: "+(camera.deadzone*100).toInt()+"%")
+                                        Slider(value=camera.deadzone,onValueChange={saveCamera(camera.copy(deadzone=it))},valueRange=0f..0.35f)
+                                        Text("Curva: "+String.format(java.util.Locale("pt","BR"),"%.2f",camera.curve))
+                                        Slider(value=camera.curve,onValueChange={saveCamera(camera.copy(curve=it))},valueRange=0.5f..2.5f)
+                                        Text("Curva menor que 1: mais resposta perto do centro.")
+                                    }
+                                    CameraMode.MOUSE->{
+                                        Text("Sensibilidade do mouse: "+String.format(java.util.Locale("pt","BR"),"%.2f",camera.mouseGain))
+                                        Slider(value=camera.mouseGain,onValueChange={saveCamera(camera.copy(mouseGain=it))},valueRange=0.25f..4f)
+                                        Text("Linux: arraste na região direita para mover o mouse. Atualize o receptor. O jogo deve aceitar mouse e gamepad juntos.")
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                                    Text("Inverter eixo vertical",Modifier.weight(1f))
+                                    Switch(checked=camera.invertY,onCheckedChange={saveCamera(camera.copy(invertY=it))})
+                                }
+                                TextButton(onClick={saveCamera(CameraSettings())}){Text("Restaurar padrão")}
+                            }
+                        }}
                         if(code.isNotBlank() && host.isNotBlank()){
                             Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                                 Text("Computador salvo",style=MaterialTheme.typography.titleMedium)

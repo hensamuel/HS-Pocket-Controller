@@ -1,4 +1,4 @@
-# HS Pocket Controller — v0.2.2-dev
+# HS Pocket Controller — v0.3.0-dev
 
 Aplicativo Android em Kotlin (Compose nas configurações, Canvas no controle), receptor nativo em Rust (egui) e protocolo compartilhado HPC2. Projeto independente da prova de conceito v0.1, sem compatibilidade de rede com HPC1.
 
@@ -57,6 +57,9 @@ Inicie o receptor sem `--dry-run`, conecte, mova analógicos e pressione os bot�
 No receptor, selecione **HS Pocket Controller** ou **Compatibilidade Xbox 360**. Também é possível usar `cargo run --release -- --profile xbox360`. O perfil Xbox reproduz VID/PID e códigos do xpad, mas não implementa USB físico, HID ou XInput no Linux. SDL2/SDL3 e Steam devem ser testados; o perfil nativo mantém os identificadores e códigos anteriores. O diagnóstico do receptor verifica uinput, nós evdev legíveis e classificação udev. A troca recria o dispositivo e pode exigir reiniciar o jogo.
 
 Sober: além da permissão de entrada do Flatpak, confira `allow_gamepad_permission: true` no JSON em `~/.var/app/org.vinegarhq.Sober/config/sober/config.json` (documentação: https://vinegarhq.org/Sober/Configuration/index.html). Não é necessário conceder acesso a todos os dispositivos para o teste.
+
+## Câmera (v0.3.0-dev)
+No Android, abra **Configurar câmera** antes de conectar. Analógico linear mantém o comportamento anterior; personalizado ajusta ganho, zona morta e curva sem suavização temporal. Mouse relativo substitui o analógico direito por uma área de arraste e gera eventos REL_X/REL_Y em um mouse uinput separado no Linux. Não envia cliques nem movimento ao tocar sem arrastar. Ajustes persistem no celular. O mouse pode mover o cursor no desktop: use em jogos com captura de mouse. Jogos que não aceitam gamepad e mouse simultaneamente podem exigir o modo analógico. Mouse relativo requer receptor atualizado, Linux e acesso a uinput; Windows continua com gamepad experimental. O protocolo mantém os quadros HPC2 de 16 bytes; o bit 15 marca deslocamento relativo único nos campos RX/RY. Clientes anteriores continuam válidos no receptor atualizado. Não use mouse relativo em receptor antigo.
 
 ## Limitações e próximos passos
 
