@@ -1,6 +1,6 @@
 # HPC2 (experimental)
 
-TCP, big endian, porta padrão 47620. O servidor escuta somente loopback por padrão; o usuário pode habilitar LAN explicitamente. Um cliente por vez. A chave de pareamento é 32 bytes aleatórios, exibidos como 64 caracteres hexadecimais. É regenerada sempre que o receptor inicia. Não publicar, nem encaminhar a porta à internet.
+TCP, big endian, porta padrão 47620. O servidor escuta somente loopback por padrão; o usuário pode habilitar LAN explicitamente. Um cliente por vez. A chave de pareamento é 32 bytes aleatórios, exibidos como 64 caracteres hexadecimais. É persistente no armazenamento privado do receptor e pode ser revogada. O QR exibido sob demanda transporta endereço, porta e chave; quem o possuir pode autenticar até a revogação. Não publicar, nem encaminhar a porta à internet.
 
 1. Servidor envia `HPC2` (4 bytes ASCII) e desafio aleatório de 32 bytes.
 2. Cliente envia 32 bytes aleatórios independentes. Ambos concatenam os desafios na ordem servidor, cliente.
@@ -11,6 +11,6 @@ TCP, big endian, porta padrão 47620. O servidor escuta somente loopback por pad
 
 Estado: u32 bits, i16 LX, LY, RX, RY (-32767..32767, Y positivo para baixo), i16 LT, RT (0..255). Bits 0..14: A, B, X, Y, LB, RB, Back, Start, Home, L3, R3, cima, baixo, esquerda, direita. Demais bits devem ser zero.
 
-Envio imediato de estados alterados, repetição a cada 20 ms quando ocioso. Fila limitada a 128; estouro encerra a sessão. Receptor neutraliza em desconexão, erro de autenticação, pacote inválido ou falta de pacote completo por 350 ms; o temporizador usa prazo absoluto, não se reinicia a cada byte. Fechar janela, parar receptor ou finalizar atividade também libera o controle. A latência e o tempo real de neutralização dependem do sistema e precisam de medição.
+Envio imediato de estados alterados, repetição a cada 20 ms quando ocioso. Fila limitada a 128; estouro encerra a sessão e inicia reconexão. Receptor neutraliza após 350 ms sem pacote autenticado e encerra a sessão após 5 s. Leituras parciais são preservadas; após uma pausa exige um estado neutro antes de retomar. Desconexão, erro de autenticação ou pacote inválido também neutralizam. Fechar janela, parar receptor ou finalizar atividade também libera o controle. A latência e o tempo real de neutralização dependem do sistema e precisam de medição.
 
-Construção experimental com primitivas padrão; não auditada, sem sigilo futuro, sem proteção contra DoS em LAN. Não equivale a TLS. Migração para um protocolo padronizado (TLS/Noise) e pareamento persistente é recomendada antes de distribuição estável.
+Construção experimental com primitivas padrão; não auditada, sem sigilo futuro, sem proteção contra DoS em LAN. Não equivale a TLS. Migração para um protocolo padronizado (TLS/Noise) é recomendada antes de distribuição estável.

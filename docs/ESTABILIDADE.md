@@ -7,3 +7,6 @@
 - Testar reconexão, desligamento de tela, perda de foco, saída e liberação pelo evtest. Builds e testes reais pendentes.
 
 Pareamento QR local, chave persistente no diretório de configuração do usuário (0600 no Unix), opção para revogar todos. QR precisa ser aberto no PC; não é descoberta mDNS nem aprovação individual. A chave fica em preferências privadas Android, sem backup. Testar câmera, persistência, revogação, chave inválida e reconexão após reiniciar o receptor. O QR deve ser mantido privado.
+
+## Regressões
+`cargo test --no-default-features` inclui teste de frame parcial, neutralização e retomada. `python tests/test_reconnect.py` (kotlinc, Java e cryptography) força a queda de TCP, verifica nova autenticação e descarte de estado antigo. Executar também `python tests/test_integration.py`. Teste real no Android e Rust ainda necessário.

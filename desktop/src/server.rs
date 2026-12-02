@@ -67,3 +67,31 @@ pub fn run(bind:&str, token:[u8;32],dry:bool,shared:Shared,stop:Arc<AtomicBool>)
         Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>thread::sleep(Duration::from_millis(30)),Err(e)=>return Err(e.to_string())}}
     pad.update(State::default())?;set(&shared,"Receptor parado".into(),None);Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Mock;
+    impl backend::Backend for Mock {fn update(&mut self,_:State)->Result<(),String>{Ok(())}}
+    fn wait_until(mut test:impl FnMut()->bool){let deadline=Instant::now()+Duration::from_secs(3);while !test(){assert!(Instant::now()<deadline,"Estado esperado não chegou");thread::sleep(Duration::from_millis(10));}}
+    #[test]
+    fn partial_frame_failsafe_and_recovery(){
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();let addr=listener.local_addr().unwrap();
+        let shared:Shared=Arc::new(Mutex::new(Info::default()));let stop=Arc::new(AtomicBool::new(false));
+        let info=shared.clone();let end=stop.clone();let key=[3;32];
+        let worker=thread::spawn(move||{let(mut s,_)=listener.accept().unwrap();s.set_read_timeout(Some(POLL)).unwrap();receive(&mut s,&key,&info,&end,&mut Mock)});
+        let mut client=TcpStream::connect(addr).unwrap();
+        let mut pressed=[0;16];pressed[3]=1;
+        let frame=protocol::crypt(&key,1,&pressed,true).unwrap();client.write_all(&frame).unwrap();
+        wait_until(||shared.lock().unwrap().state.buttons==1);
+        let frame=protocol::crypt(&key,2,&pressed,true).unwrap();client.write_all(&frame[..7]).unwrap();
+        wait_until(||shared.lock().unwrap().failsafes==1);
+        assert_eq!(shared.lock().unwrap().state,State::default());
+        client.write_all(&frame[7..]).unwrap();wait_until(||shared.lock().unwrap().packets==2);
+        assert_eq!(shared.lock().unwrap().state,State::default());
+        client.write_all(&protocol::crypt(&key,3,&[0;16],true).unwrap()).unwrap();
+        client.write_all(&protocol::crypt(&key,4,&pressed,true).unwrap()).unwrap();
+        wait_until(||shared.lock().unwrap().state.buttons==1);
+        stop.store(true,Ordering::Relaxed);assert!(worker.join().unwrap().is_ok());
+    }
+}
