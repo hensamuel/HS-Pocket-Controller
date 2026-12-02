@@ -67,7 +67,7 @@ No Android, abra **Configurar câmera** antes de conectar. Analógico linear man
 - Wi-Fi e USB via ADB usam TCP com AES-GCM, chave persistente, QR e reconexão automática. Ainda não há mDNS, UDP, Bluetooth, giroscópio, vibração, editor de layout ou perfis personalizados. O QR concede acesso até revogação; não há chaves individuais por celular. Android guarda a chave em preferências privadas (backup desabilitado); migração para Keystore pendente.
 - Linux tem backend uinput. Windows inclui backend XInput experimental via ViGEmBus, um driver legado descontinuado; não foi compilado ou testado e exige driver já instalado. Use `cargo run -- --dry-run` para teste sem driver. O backend futuro não deverá depender exclusivamente desse driver. Teclado/mouse também ficam para próxima versão. Nenhum driver é instalado automaticamente.
 - A GUI é inicial, não possui bandeja nem inicialização automática. Um celular por vez.
-- O usuário compilou e testou a v0.2.0-dev (analógicos e protocolo funcionais; timeout reproduzido). O usuário confirmou pareamento e eventos evdev/Firefox na v0.2.1-dev. A v0.2.2-dev precisa de novos builds e testes em jogos; não há binários pré-compilados. Consulte `docs/VALIDACAO.md` para testes efetivamente feitos.
+- O usuário compilou e testou a v0.2.0-dev (analógicos e protocolo funcionais; timeout reproduzido). O usuário confirmou pareamento, eventos evdev/Firefox e funcionamento no Sober (após liberar gamepad nas configurações internas) na v0.2.1-dev. A v0.3.0-dev precisa de novos builds e testes em jogos; não há binários pré-compilados. Consulte `docs/VALIDACAO.md` para testes efetivamente feitos.
 
 ## Estrutura
 

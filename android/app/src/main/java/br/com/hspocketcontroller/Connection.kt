@@ -49,10 +49,12 @@ class Connection(private val host: String, private val port: Int, private val to
         Thread({ work() }, "HPC-network").start()
         Thread({
             while (running.get()) {
-                val s = socket
-                if (ready && s != null && elapsedMs(lastProgress) > 2000) {
-                    reset(false)
-                    try { s.close() } catch (_: Exception) {}
+                synchronized(lock){
+                    val s=socket
+                    if(ready && s!=null && elapsedMs(lastProgress)>2000){
+                        reset(false)
+                        try{s.close()}catch(_: Exception){}
+                    }
                 }
                 try { Thread.sleep(100) } catch (_: InterruptedException) { break }
             }

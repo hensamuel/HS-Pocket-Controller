@@ -24,7 +24,7 @@ class PadView(context: Context, private val emit:(PadState)->Unit, private val e
     private val sticks=listOf(310f to 195f,690f to 320f)
     private val radius=78f
     private val mouse=MouseMotion()
-    private fun mouseArea(x:Float,y:Float)=x in 540f..985f && y in 275f..400f
+    private fun mouseArea(x:Float,y:Float)=x in 540f..985f && y in 290f..392f
     private fun transform(): Triple<Float,Float,Float> { val s=min(width/1000f,height/480f).coerceAtLeast(0.001f); return Triple(s,(width-1000*s)/2,(height-480*s)/2) }
     private fun label(c:Canvas,s:String,x:Float,y:Float,size:Float,color:Int=0xfff4eaff.toInt()) { paint.color=color; paint.textAlign=Paint.Align.CENTER; paint.textSize=size; c.drawText(s,x,y-(paint.ascent()+paint.descent())/2,paint) }
     override fun onDraw(canvas:Canvas) {
@@ -32,7 +32,7 @@ class PadView(context: Context, private val emit:(PadState)->Unit, private val e
         for(b in buttons) { val active=if(b.bit==16) state.lt>0 else if(b.bit==17) state.rt>0 else state.buttons and (1 shl b.bit)!=0; paint.color=if(active) 0xff7951bd.toInt() else 0xff33283e.toInt(); canvas.drawRoundRect(b.x-b.w/2,b.y-b.h/2,b.x+b.w/2,b.y+b.h/2,13f,13f,paint); label(canvas,b.name,b.x,b.y,24f) }
         for((i,center) in sticks.withIndex()) { if(i==1 && camera.mode==CameraMode.MOUSE)continue; val (x,y)=center; paint.color=0xff33283e.toInt(); canvas.drawCircle(x,y,radius,paint); paint.color=0xffad80ff.toInt(); val vx=if(i==0)state.lx else state.rx; val vy=if(i==0)state.ly else state.ry; canvas.drawCircle(x+vx/32767f*52f,y+vy/32767f*52f,27f,paint) }
         if(camera.mode==CameraMode.MOUSE){
-            paint.color=0xff33283e.toInt();canvas.drawRoundRect(540f,275f,985f,400f,16f,16f,paint)
+            paint.color=0xff33283e.toInt();canvas.drawRoundRect(540f,290f,985f,392f,16f,16f,paint)
             label(canvas,"ÁREA DA CÂMERA",762f,322f,22f)
             label(canvas,"Arraste o dedo",762f,353f,16f)
         }

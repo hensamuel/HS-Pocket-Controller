@@ -18,7 +18,7 @@ def handshake(s):
 def main():
     with tempfile.TemporaryDirectory() as tmp, socket.socket() as listener:
         jar=pathlib.Path(tmp)/'reconnect.jar'
-        subprocess.run(['kotlinc',str(SRC/'Protocol.kt'),str(SRC/'Connection.kt'),str(ROOT/'tests/ConnectionReconnectTest.kt'),'-include-runtime','-d',str(jar)],check=True)
+        subprocess.run(['kotlinc',str(SRC/'Protocol.kt'),str(SRC/'Connection.kt'),str(SRC/'InputQueue.kt'),str(ROOT/'tests/ConnectionReconnectTest.kt'),'-include-runtime','-d',str(jar)],check=True)
         listener.bind(('127.0.0.1',0));listener.listen();listener.settimeout(15)
         proc=subprocess.Popen(['java','-jar',str(jar),str(listener.getsockname()[1])])
         try:
