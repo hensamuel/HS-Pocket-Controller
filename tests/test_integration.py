@@ -32,6 +32,11 @@ def main():
                 pressed=(1,2000,0,0,0,0,0);neutral=(0,0,0,0,0,0,0)
                 assert pressed in states and neutral in states[states.index(pressed)+1:], states
                 assert len(states)>=3
+                motion=[v for v in states if v[0]&0x8000]
+                assert motion and sum(v[3] for v in motion)==15 and sum(v[4] for v in motion)==-6,motion
+                assert all(v[0]==0x8001 and v[1]==2000 for v in motion),motion
+                assert states[-1]==neutral,states
+                print("Mouse relativo: deslocamento único, sem repetição no heartbeat")
             assert proc.wait(timeout=5)==0
             print(f'Integração: autenticação, {len(states)} pacotes, pressão/soltura e heartbeat OK')
         finally:

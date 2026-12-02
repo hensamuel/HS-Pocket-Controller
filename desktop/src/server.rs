@@ -78,6 +78,28 @@ mod tests {
     impl backend::Backend for Mock {fn update(&mut self,_:State)->Result<(),String>{Ok(())}}
     fn wait_until(mut test:impl FnMut()->bool){let deadline=Instant::now()+Duration::from_secs(3);while !test(){assert!(Instant::now()<deadline,"Estado esperado não chegou");thread::sleep(Duration::from_millis(10));}}
     #[test]
+    fn mouse_once_then_heartbeat(){
+        struct MouseMock(Arc<Mutex<Vec<[i16;2]>>>);
+        impl backend::Backend for MouseMock{
+            fn update(&mut self,_:State)->Result<(),String>{Ok(())}
+            fn mouse(&mut self,x:i16,y:i16)->Result<(),String>{self.0.lock().unwrap().push([x,y]);Ok(())}
+        }
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();let addr=listener.local_addr().unwrap();
+        let shared:Shared=Arc::new(Mutex::new(Info::default()));let stop=Arc::new(AtomicBool::new(false));
+        let motions=Arc::new(Mutex::new(Vec::new()));let received=motions.clone();
+        let info=shared.clone();let end=stop.clone();let key=[3;32];
+        let worker=thread::spawn(move||{let(mut s,_)=listener.accept().unwrap();s.set_read_timeout(Some(POLL)).unwrap();receive(&mut s,&key,&info,&end,&mut MouseMock(received))});
+        let mut client=TcpStream::connect(addr).unwrap();let mut frame=[0;16];frame[2]=0x80;frame[3]=1;
+        frame[8..10].copy_from_slice(&12i16.to_be_bytes());frame[10..12].copy_from_slice(&(-8i16).to_be_bytes());
+        client.write_all(&protocol::crypt(&key,1,&frame,true).unwrap()).unwrap();
+        frame[2]=0;frame[8..12].fill(0);
+        for seq in 2..=4{client.write_all(&protocol::crypt(&key,seq,&frame,true).unwrap()).unwrap();}
+        wait_until(||shared.lock().unwrap().packets==4);
+        assert_eq!(*motions.lock().unwrap(),vec![[12,-8]]);
+        assert_eq!(shared.lock().unwrap().state.axes,[0;4]);assert_eq!(shared.lock().unwrap().state.buttons,1);
+        stop.store(true,Ordering::Relaxed);assert!(worker.join().unwrap().is_ok());
+    }
+    #[test]
     fn partial_frame_failsafe_and_recovery(){
         let listener=TcpListener::bind("127.0.0.1:0").unwrap();let addr=listener.local_addr().unwrap();
         let shared:Shared=Arc::new(Mutex::new(Info::default()));let stop=Arc::new(AtomicBool::new(false));
