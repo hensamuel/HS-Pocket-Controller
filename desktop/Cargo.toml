@@ -2,6 +2,7 @@
 name = "hpc-receiver"
 version = "0.3.0-dev"
 edition = "2021"
+license = "Unlicense"
 [features]
 default = ["gui"]
 gui = ["dep:eframe", "dep:qrcode"]
