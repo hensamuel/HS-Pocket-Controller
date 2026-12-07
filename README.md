@@ -79,3 +79,7 @@ No Android, abra **Configurar câmera** antes de conectar. Analógico linear man
 - https://gradle.org/release-checksums/
 - https://docs.rs/evdev/0.13.2/evdev/uinput/
 - https://docs.rs/eframe/0.31.1/eframe/
+
+## Licença
+
+O código próprio do HS Pocket Controller é disponibilizado sob [The Unlicense](LICENSE), com dedicação ao domínio público. As dependências e componentes de terceiros permanecem sujeitos às suas respectivas licenças.
