@@ -1,0 +1,2 @@
+# Permite acesso ao uinput somente à sessão local ativa via logind.
+SUBSYSTEM=="misc", KERNEL=="uinput", TAG+="uaccess", OPTIONS+="static_node=uinput"
