@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=HS Pocket Controller
+Comment=Use o celular como controle do computador
+Exec=hpc-receiver
+Icon=hs-pocket-controller
+Terminal=false
+Categories=Game;Utility;
+StartupNotify=true
