@@ -36,11 +36,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Preparar SDK Android preinstalado
+        shell: bash
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdk" ]; then sdk="$(command -v sdkmanager)"; fi
+          set +o pipefail
+          yes | "$sdk" --licenses >/dev/null
+          set -o pipefail
+          "$sdk" 'platforms;android-36' 'build-tools;36.0.0'
       - run: gradle -p android -Dorg.gradle.java.home="$JAVA_HOME" :app:assembleDebug
       - name: Preparar APK
         run: |
