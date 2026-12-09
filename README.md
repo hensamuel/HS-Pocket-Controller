@@ -2,6 +2,10 @@
 
 Aplicativo Android em Kotlin (Compose nas configurações, Canvas no controle), receptor nativo em Rust (egui) e protocolo compartilhado HPC2. Projeto independente da prova de conceito v0.1, sem compatibilidade de rede com HPC1.
 
+## Instalação e pacotes
+
+Consulte [Distribuição](docs/DISTRIBUICAO.md) para instalar pelo gerenciador de pacotes do CachyOS/Arch, gerar AppImage e baixar os artefatos Debian e Android na aba [Actions](https://github.com/hensamuel/HS-Pocket-Controller/actions). Os pacotes são experimentais até a conclusão dos testes.
+
 ## 1. Preparar e abrir no Android Studio
 
 Não crie um novo projeto. Extraia este ZIP, abra um terminal na pasta `HPC-0.2.0-dev` e execute:
