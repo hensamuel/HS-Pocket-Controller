@@ -1,0 +1,26 @@
+# Mantenedor: HS Pocket Controller
+pkgname=hs-pocket-controller
+pkgver=0.3.0.dev
+pkgrel=1
+pkgdesc='Receptor para usar o celular Android como gamepad'
+arch=('x86_64')
+url='https://github.com/hensamuel/HS-Pocket-Controller'
+license=('Unlicense')
+depends=('glibc' 'gcc-libs' 'libglvnd' 'libx11' 'libxkbcommon' 'wayland' 'systemd-libs' 'systemd' 'kmod')
+makedepends=('cargo' 'pkgconf')
+install=hs-pocket-controller.install
+# Execute makepkg a partir de packaging/arch na árvore de código.
+build() {
+  cd "$startdir/../../desktop"
+  cargo build --release
+}
+check() {
+  cd "$startdir/../../desktop"
+  cargo test --no-default-features
+}
+package() {
+  cd "$startdir/../.."
+  bash packaging/linux/stage.sh "$pkgdir"
+  install -Dm644 packaging/linux/70-hs-pocket-controller.rules "$pkgdir/usr/lib/udev/rules.d/70-hs-pocket-controller.rules"
+  install -Dm644 packaging/linux/hs-pocket-controller.conf "$pkgdir/usr/lib/modules-load.d/hs-pocket-controller.conf"
+}
